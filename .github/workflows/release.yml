@@ -24,7 +24,7 @@ jobs:
       RANLIB: llvm-ranlib-18
       FLAGS: --target=arm64-apple-ios${{ matrix.min }} -isysroot${{ github.workspace }}/sdk/iPhoneOS16.5.sdk
       LDFLAGS: -fuse-ld=/usr/bin/ld64.lld-18 -Wl,-platform_version,ios,${{ matrix.min }},16.5
-      VERSION: 10.6p2-1
+      VERSION: 10.6p2-2
     steps:
       - uses: actions/checkout@v6
         with:
@@ -69,7 +69,7 @@ jobs:
             --prefix="$PREFIX/usr" --sysconfdir="$PREFIX/etc/ssh" --with-pid-dir="$PREFIX/var/run" \
             --with-privsep-user=_sshd --with-privsep-path="$PREFIX/var/empty" \
             --with-default-path="$paths" --with-superuser-path="$paths" --with-xauth="$PREFIX/usr/bin/xauth" \
-            --disable-strip --disable-lastlog --without-rpath ac_cv_lib_sandbox_sandbox_apply=no
+            --with-sandbox=no --disable-strip --disable-lastlog --without-rpath ac_cv_lib_sandbox_sandbox_apply=no
           make -j4
           make install-nokeys DESTDIR="$PWD/root"
       - name: Package OpenSSH
@@ -80,10 +80,14 @@ jobs:
           bins=("root$PREFIX"/usr/{bin,sbin,libexec}/*)
           llvm-strip-18 -x "${bins[@]}"
           ./ldid -S "${bins[@]}"
-          envsubst < debian/conffiles > root/DEBIAN/conffiles
-          envsubst < debian/postinst > root/DEBIAN/postinst
-          chmod 755 root/DEBIAN/postinst
-          envsubst < debian/control > root/DEBIAN/control
+          for file in control conffiles postinst prerm; do
+            envsubst < "debian/$file" > "root/DEBIAN/$file"
+          done
+          chmod 755 root/DEBIAN/{postinst,prerm}
+          mkdir -p "root$PREFIX/Library/LaunchDaemons"
+          envsubst < debian/com.openssh.sshd.plist > "root$PREFIX/Library/LaunchDaemons/com.openssh.sshd.plist"
+          envsubst < debian/sshd-keygen-wrapper > "root$PREFIX/usr/libexec/sshd-keygen-wrapper"
+          chmod 755 "root$PREFIX/usr/libexec/sshd-keygen-wrapper"
           dpkg-deb --root-owner-group -Zgzip -b root packages/
       - uses: actions/upload-artifact@v7
         with:
