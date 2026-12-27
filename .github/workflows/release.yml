@@ -86,7 +86,7 @@ jobs:
           if [[ "$GITHUB_REF_TYPE" == tag ]]; then
             export VERSION="${GITHUB_REF_NAME#v}"
           else
-            export VERSION=10.6p2-5
+            export VERSION=10.6p2-6
           fi
           mkdir -p packages root/DEBIAN "root$PREFIX/var/run"
           install -Dm644 LICENCE "root$PREFIX/usr/share/doc/com.feiyehua.openssh/copyright"
