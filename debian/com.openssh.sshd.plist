@@ -4,6 +4,10 @@
 <dict>
     <key>Label</key>
     <string>com.openssh.sshd</string>
+    <key>POSIXSpawnType</key>
+    <string>Interactive</string>
+    <key>ProcessType</key>
+    <string>Interactive</string>
     <key>ProgramArguments</key>
     <array>
         <string>$PREFIX/bin/sh</string>
@@ -14,6 +18,8 @@
     <key>KeepAlive</key>
     <true/>
     <key>SessionCreate</key>
+    <true/>
+    <key>ExecuteAllowed</key>
     <true/>
 </dict>
 </plist>
