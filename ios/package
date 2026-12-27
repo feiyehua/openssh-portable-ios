@@ -1,0 +1,56 @@
+# Sourced by ios/build after make install-nokeys.
+out=$repo/packages
+mkdir -p "$out" "$work/ssl$libdir" "$work/ssh$prefix/var/run"
+cp "$ssl"/lib{ssl,crypto}.3.dylib "$work/ssl$libdir/"
+chmod 755 "$work/ssh$prefix/usr/libexec/ssh-keysign"
+mkdir "$work/ssh/DEBIAN" "$work/ssl/DEBIAN"
+printf '%s\n' "$prefix/etc/ssh/ssh_config" "$prefix/etc/ssh/sshd_config" > "$work/ssh/DEBIAN/conffiles"
+cat > "$work/ssh/DEBIAN/postinst" <<END
+#!$prefix/bin/sh
+set -e
+if [ "\$1" = configure ]; then
+    $prefix/usr/bin/ssh-keygen -A
+fi
+END
+chmod 755 "$work/ssh/DEBIAN/postinst"
+for kind in ssl ssh; do
+    root=$work/$kind
+    if [[ $kind == ssl ]]; then
+        pkg=com.feiyehua.libssl3
+        name="OpenSSL 3 shared libraries"
+        ver=3.5.10-1
+        license=$ssl/LICENSE.txt
+        bins=("$root$libdir"/*.dylib)
+    else
+        pkg=com.feiyehua.openssh
+        name="OpenSSH client, server and SFTP"
+        ver=10.6p2-1
+        license=$work/src/LICENCE
+        bins=("$root$prefix"/usr/{bin,sbin,libexec}/*)
+    fi
+    mkdir -p "$root$prefix/usr/share/doc/$pkg"
+    cp "$license" "$root$prefix/usr/share/doc/$pkg/copyright"
+    cat > "$root/DEBIAN/control" <<END
+Package: $pkg
+Name: $name
+Version: $ver
+Architecture: $arch
+Maintainer: feiyehua <feiyehua@users.noreply.github.com>
+Section: Networking
+Description: $name for jailbroken arm64 iOS
+Depends: firmware (>= $min)
+END
+    if [[ $kind == ssh ]]; then
+        printf 'Conflicts: openssh, openssh-client, openssh-server, openssh-sftp-server, com.openssh.portable\n' >> "$root/DEBIAN/control"
+        sed -i.bak '/^Depends:/s/$/, com.feiyehua.libssl3 (>= 3.5.10-1)/' "$root/DEBIAN/control"
+        mv "$root/DEBIAN/control.bak" "$work/original-control"
+    fi
+    for f in "${bins[@]}"; do
+        "$STRIP" -x "$f"
+        ldid -S "$f"
+    done
+    deb="$out/${pkg}_${ver}_$arch.deb"
+    COPYFILE_DISABLE=1 dpkg-deb --root-owner-group -Zgzip -b "$root" "$deb"
+    dpkg-deb -x "$deb" "$work/check-$kind"
+    python3 "$repo/ios/verify.py" "$work/check-$kind$prefix" "$prefix" "$min" "$kind"
+done

@@ -1,0 +1,43 @@
+name: iOS packages
+on:
+  push:
+    branches: [ios-10.6]
+    tags: ['v10.6p*']
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [iphoneos-arm, iphoneos-arm64]
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: theos/sdks
+          ref: 4e758fde09452752d94494591eba65624e4aa56e
+          sparse-checkout: iPhoneOS16.5.sdk
+          path: sdk
+          persist-credentials: false
+      - name: Install cross compiler and signer
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y clang-18 llvm-18 lld-18 dpkg-dev autoconf
+          cd "$RUNNER_TEMP"
+          curl --retry 3 -fsSL https://github.com/ProcursusTeam/ldid/releases/download/v2.1.5-procursus8/ldid_linux_x86_64 -o ldid
+          echo 'd7d8c8b06ec913b2778e3e2e0306b5383e83fafe994a3f8acf25f4a525e2a9e9  ldid' | sha256sum -c -
+          chmod +x ldid
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      - name: Build and inspect packages
+        env:
+          IOS_SDK: ${{ github.workspace }}/sdk/iPhoneOS16.5.sdk
+        run: bash ios/build "${{ matrix.arch }}"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ${{ matrix.arch }}
+          path: packages/*.deb
+          if-no-files-found: error

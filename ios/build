@@ -1,0 +1,62 @@
+#!/bin/bash
+set -euo pipefail
+umask 022
+repo=$PWD
+work=$(mktemp -d "${RUNNER_TEMP:-/Volumes/RD}/ios.XXXXXXXX")
+echo "Build directory: $work"
+export TMPDIR="$work"
+arch=$1
+extra=()
+paths=/usr/bin:/bin:/usr/sbin:/sbin
+case "$arch" in
+ iphoneos-arm)
+    prefix= min=10.0 cpp=
+    extra=(ac_cv_func_strtonum=no ac_cv_func_utimensat=no ac_cv_func_timingsafe_bcmp=no) ;;
+ iphoneos-arm64)
+    prefix=/var/jb min=15.0 cpp=-DIOS_ROOTLESS
+    paths="/var/jb/usr/bin:/var/jb/bin:/var/jb/usr/sbin:/var/jb/sbin:$paths" ;;
+ *) exit 2 ;;
+esac
+jobs=${JOBS:-4}
+sdk=${IOS_SDK:-$(xcrun --sdk iphoneos --show-sdk-path)}
+flags="--target=arm64-apple-ios$min -isysroot$sdk"
+if [[ $(uname) == Linux ]]; then
+    export CC=clang-18 AR=llvm-ar-18 RANLIB=llvm-ranlib-18 STRIP=llvm-strip-18
+    linker=-fuse-ld=/usr/bin/ld64.lld-18
+else
+    export CC=clang AR=ar RANLIB=ranlib STRIP=strip
+    linker=-Wl,-no_fixup_chains
+fi
+libdir=$prefix/usr/lib/feiyehua
+ssl=$work/openssl-3.5.10
+mkdir "$work/src"
+git archive HEAD | tar xf - -C "$work/src"
+cd "$work"
+if [[ -n ${OPENSSL_ARCHIVE:-} ]]; then
+    cp "$OPENSSL_ARCHIVE" ssl.tar.gz
+else
+    curl --retry 3 -fsSL https://github.com/openssl/openssl/releases/download/openssl-3.5.10/openssl-3.5.10.tar.gz -o ssl.tar.gz
+fi
+echo '809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03  ssl.tar.gz' | shasum -a 256 -c -
+tar xzf ssl.tar.gz
+cd "$ssl"
+LDFLAGS="$linker" ./Configure ios64-xcrun shared no-tests no-module no-engine no-async no-apps \
+    --prefix="$prefix/usr" --libdir=lib/feiyehua --openssldir="$prefix/etc/ssl" $flags
+make -j"$jobs" build_generated && make -j"$jobs" libssl.3.dylib > "$work/crypto.log" || { tail "$work/crypto.log"; exit 1; }
+ln -sf libcrypto.3.dylib libcrypto.dylib
+cd "$work/src"
+git apply "$repo/openssh-V_10_6-ios.patch"
+autoreconf
+CPPFLAGS="$flags -I$ssl/include -include arpa/nameser_compat.h $cpp" \
+CFLAGS="$flags -Os -Werror=unguarded-availability-new" LDFLAGS="$flags $linker -L$ssl" \
+PATH_PASSWD_PROG="$prefix/usr/bin/passwd" ./configure \
+    --build="$(./config.guess)" --host=aarch64-apple-darwin \
+    --prefix="$prefix/usr" --sysconfdir="$prefix/etc/ssh" \
+    --with-privsep-user=_sshd --with-privsep-path="$prefix/var/empty" \
+    --with-pid-dir="$prefix/var/run" --with-xauth="$prefix/usr/bin/xauth" \
+    --with-default-path="$paths" --with-superuser-path="$paths" \
+    --disable-lastlog --without-rpath ac_cv_lib_sandbox_sandbox_apply=no \
+    ${extra[@]+"${extra[@]}"} > configure-ios.log || { tail configure-ios.log; grep -E 'error:|undefined symbol' config.log | tail -20; exit 1; }
+make -j"$jobs" > build-ios.log
+make install-nokeys DESTDIR="$work/ssh" >> build-ios.log
+source "$repo/ios/package"
