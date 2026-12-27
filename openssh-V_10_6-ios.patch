@@ -100,3 +100,33 @@
  int timingsafe_bcmp(const void *, const void *, size_t);
  #endif
  
+--- a/auth.c
++++ b/auth.c
+@@ -469,6 +469,9 @@
+ #endif
+ #endif
+ 	struct passwd *pw;
++#ifdef IOS_ROOTLESS
++	struct passwd local_pw;
++#endif
+ 	struct connection_info *ci;
+ 	u_int i;
+ 
+@@ -506,6 +509,17 @@
+ #endif /* SSH_AUDIT_EVENTS */
+ 		return (NULL);
+ 	}
++#ifdef IOS_ROOTLESS
++	/* Keep the account database intact when resolving the login shell. */
++	if (strcmp(pw->pw_shell, "/bin/sh") == 0 &&
++	    (options.chroot_directory == NULL ||
++	    strcasecmp(options.chroot_directory, "none") == 0) &&
++	    access("/bin/sh", F_OK) == -1 && errno == ENOENT) {
++		local_pw = *pw;
++		local_pw.pw_shell = _PATH_BSHELL;
++		pw = &local_pw;
++	}
++#endif
+ 	if (!allowed_user(ssh, pw))
+ 		return (NULL);
+ #ifdef HAVE_LOGIN_CAP

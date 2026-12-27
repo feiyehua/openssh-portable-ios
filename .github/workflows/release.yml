@@ -24,7 +24,7 @@ jobs:
       RANLIB: llvm-ranlib-18
       FLAGS: --target=arm64-apple-ios${{ matrix.min }} -isysroot${{ github.workspace }}/sdk/iPhoneOS16.5.sdk
       LDFLAGS: -fuse-ld=/usr/bin/ld64.lld-18 -Wl,-platform_version,ios,${{ matrix.min }},16.5
-      VERSION: 10.6p2-2
+      VERSION: 10.6p2-3
     steps:
       - uses: actions/checkout@v6
         with:
