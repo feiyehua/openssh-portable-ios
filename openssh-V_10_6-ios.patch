@@ -1,0 +1,102 @@
+--- a/auth-passwd.c
++++ b/auth-passwd.c
+@@ -41,6 +41,7 @@
+ #include <sys/types.h>
+ 
+ #include <pwd.h>
++#include <stdlib.h>
+ #include <stdio.h>
+ #include <string.h>
+ #include <stdarg.h>
+--- a/clientloop.c
++++ b/clientloop.c
+@@ -382,7 +382,7 @@
+ 				channel_set_x11_refuse_time(ssh,
+ 				    x11_refuse_time);
+ 			}
+-			if (system(cmd) == 0)
++			if ((f = popen(cmd, "w")) != NULL && pclose(f) == 0)
+ 				generated = 1;
+ 			free(cmd);
+ 		}
+--- a/defines.h
++++ b/defines.h
+@@ -435,6 +435,10 @@
+ 
+ /* Paths */
+ 
++#ifdef IOS_ROOTLESS
++# undef _PATH_BSHELL
++# define _PATH_BSHELL "/var/jb/bin/sh"
++#endif
+ #ifndef _PATH_BSHELL
+ # define _PATH_BSHELL "/bin/sh"
+ #endif
+--- a/sftp-server.c
++++ b/sftp-server.c
+@@ -298,8 +298,8 @@
+ 
+ /* handle handles */
+ 
+-typedef struct Handle Handle;
+-struct Handle {
++typedef struct SftpHandle SftpHandle;
++struct SftpHandle {
+ 	int use;
+ 	DIR *dirp;
+ 	int fd;
+@@ -315,7 +315,7 @@
+ 	HANDLE_FILE
+ };
+ 
+-static Handle *handles = NULL;
++static SftpHandle *handles = NULL;
+ static u_int num_handles = 0;
+ static int first_unused_handle = -1;
+ 
+@@ -335,7 +335,7 @@
+ 		if (num_handles + 1 <= num_handles)
+ 			return -1;
+ 		num_handles++;
+-		handles = xreallocarray(handles, num_handles, sizeof(Handle));
++		handles = xreallocarray(handles, num_handles, sizeof(SftpHandle));
+ 		handle_unused(num_handles - 1);
+ 	}
+ 
+--- a/openbsd-compat/bsd-misc.h
++++ b/openbsd-compat/bsd-misc.h
+@@ -111,6 +111,7 @@
+ # ifndef AT_SYMLINK_NOFOLLOW
+ #  define AT_SYMLINK_NOFOLLOW 0x80000000
+ # endif
++# define utimensat ssh_compat_utimensat
+ int utimensat(int, const char *, const struct timespec[2], int);
+ #endif /* !HAVE_UTIMENSAT */
+ 
+--- a/openbsd-compat/openbsd-compat.h
++++ b/openbsd-compat/openbsd-compat.h
+@@ -35,6 +35,7 @@
+ #include <sys/socket.h>
+ 
+ #include <stddef.h>  /* for wchar_t */
++#include <stdlib.h>  /* must precede the mkstemp() macro below */
+ 
+ /* OpenBSD function replacements */
+ #include "base64.h"
+@@ -273,6 +274,8 @@
+ #endif
+ 
+ #ifndef HAVE_STRTONUM
++/* Keep the SDK availability annotation off the bundled fallback. */
++# define strtonum ssh_compat_strtonum
+ long long strtonum(const char *, long long, long long, const char **);
+ #endif
+ 
+@@ -335,6 +338,7 @@
+ #endif
+ 
+ #ifndef HAVE_TIMINGSAFE_BCMP
++# define timingsafe_bcmp ssh_compat_timingsafe_bcmp
+ int timingsafe_bcmp(const void *, const void *, size_t);
+ #endif
+ 

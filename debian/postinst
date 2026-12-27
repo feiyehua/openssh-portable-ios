@@ -1,0 +1,6 @@
+#!$PREFIX/bin/sh
+set -e
+
+if [ "$1" = configure ]; then
+    $PREFIX/usr/bin/ssh-keygen -A
+fi

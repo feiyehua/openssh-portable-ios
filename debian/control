@@ -1,0 +1,9 @@
+Package: com.feiyehua.openssh
+Name: OpenSSH
+Version: $VERSION
+Architecture: $ARCH
+Maintainer: feiyehua <feiyehua@users.noreply.github.com>
+Section: Networking
+Description: OpenSSH client, server and SFTP for arm64 iOS
+Depends: firmware (>= $MIN), com.feiyehua.libssl4 (>= $SSL_VERSION)
+Conflicts: openssh, openssh-client, openssh-server, openssh-sftp-server, com.openssh.portable

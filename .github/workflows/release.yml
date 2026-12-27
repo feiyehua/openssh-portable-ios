@@ -1,0 +1,109 @@
+name: iOS packages
+on:
+  push:
+    branches: [ios-10.6p2]
+    tags: ['v10.6p2-*']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        include:
+          - { arch: iphoneos-arm,   min: '10.0', prefix: '' }
+          - { arch: iphoneos-arm64, min: '15.0', prefix: /var/jb }
+    env:
+      ARCH: ${{ matrix.arch }}
+      MIN: ${{ matrix.min }}
+      PREFIX: ${{ matrix.prefix }}
+      CC: clang-18
+      AR: llvm-ar-18
+      RANLIB: llvm-ranlib-18
+      FLAGS: --target=arm64-apple-ios${{ matrix.min }} -isysroot${{ github.workspace }}/sdk/iPhoneOS16.5.sdk
+      LDFLAGS: -fuse-ld=/usr/bin/ld64.lld-18 -Wl,-platform_version,ios,${{ matrix.min }},16.5
+      VERSION: 10.6p2-1
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: theos/sdks
+          ref: 4e758fde09452752d94494591eba65624e4aa56e
+          sparse-checkout: iPhoneOS16.5.sdk
+          path: sdk
+          persist-credentials: false
+      - name: Install toolchain
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y clang-18 llvm-18 lld-18 dpkg-dev autoconf gettext-base
+          curl -fsSL https://github.com/ProcursusTeam/ldid/releases/download/v2.1.5-procursus8/ldid_linux_x86_64 -o ldid
+          chmod +x ldid
+      - name: Download latest OpenSSL SDK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download -R feiyehua/openssl-ios -p "openssl-dev_*_$ARCH.tar.gz"
+          mkdir ssl
+          tar xzf openssl-dev_*.tar.gz -C ssl
+          ln -s libcrypto.4.dylib ssl/lib/libcrypto.dylib
+          echo "SSL_VERSION=$(ls openssl-dev_*.tar.gz | cut -d_ -f2)" >> "$GITHUB_ENV"
+      - name: Build OpenSSH
+        run: |
+          git apply openssh-V_10_6-ios.patch
+          autoreconf
+          paths=/usr/bin:/bin:/usr/sbin:/sbin
+          export CPPFLAGS="$FLAGS -I$PWD/ssl/include -include arpa/nameser_compat.h"
+          export CFLAGS="$FLAGS -Os" LDFLAGS="$FLAGS $LDFLAGS -L$PWD/ssl/lib"
+          if [[ -n $PREFIX ]]; then
+            CPPFLAGS+=" -DIOS_ROOTLESS"
+            paths="$PREFIX/usr/bin:$PREFIX/bin:$PREFIX/usr/sbin:$PREFIX/sbin:$paths"
+          else
+            export ac_cv_func_strtonum=no ac_cv_func_utimensat=no ac_cv_func_timingsafe_bcmp=no
+          fi
+          PATH_PASSWD_PROG="$PREFIX/usr/bin/passwd" ./configure \
+            --build="$(./config.guess)" --host=aarch64-apple-darwin \
+            --prefix="$PREFIX/usr" --sysconfdir="$PREFIX/etc/ssh" --with-pid-dir="$PREFIX/var/run" \
+            --with-privsep-user=_sshd --with-privsep-path="$PREFIX/var/empty" \
+            --with-default-path="$paths" --with-superuser-path="$paths" --with-xauth="$PREFIX/usr/bin/xauth" \
+            --disable-strip --disable-lastlog --without-rpath ac_cv_lib_sandbox_sandbox_apply=no
+          make -j4
+          make install-nokeys DESTDIR="$PWD/root"
+      - name: Package OpenSSH
+        run: |
+          mkdir -p packages root/DEBIAN "root$PREFIX/var/run"
+          install -Dm644 LICENCE "root$PREFIX/usr/share/doc/com.feiyehua.openssh/copyright"
+          chmod 755 "root$PREFIX/usr/libexec/ssh-keysign"
+          bins=("root$PREFIX"/usr/{bin,sbin,libexec}/*)
+          llvm-strip-18 -x "${bins[@]}"
+          ./ldid -S "${bins[@]}"
+          envsubst < debian/conffiles > root/DEBIAN/conffiles
+          envsubst < debian/postinst > root/DEBIAN/postinst
+          chmod 755 root/DEBIAN/postinst
+          envsubst < debian/control > root/DEBIAN/control
+          dpkg-deb --root-owner-group -Zgzip -b root packages/
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.arch }}
+          path: packages/
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          merge-multiple: true
+          path: packages
+      - working-directory: packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha256sum * > SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --generate-notes *
