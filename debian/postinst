@@ -1,0 +1,11 @@
+#!$PREFIX/bin/sh
+set -e
+export PATH=$PREFIX/bin:$PREFIX/usr/bin:/bin:/usr/bin
+
+case "$1" in
+    configure|abort-upgrade|abort-remove|abort-deconfigure)
+        $PREFIX/usr/bin/ssh-keygen -A
+        $PREFIX/usr/sbin/sshd -t
+        launchctl load $PREFIX/Library/LaunchDaemons/com.openssh.sshd.plist
+        ;;
+esac

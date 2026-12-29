@@ -1,0 +1,103 @@
+--- a/auth.c
++++ b/auth.c
+@@ -506,6 +506,16 @@
+ #endif /* SSH_AUDIT_EVENTS */
+ 		return NULL;
+ 	}
++#ifdef IOS_ROOTLESS
++	/* pwcopy() gave us a private, heap-allocated shell string. */
++	if (strcmp(pw->pw_shell, "/bin/sh") == 0 &&
++	    (options.chroot_directory == NULL ||
++	    strcasecmp(options.chroot_directory, "none") == 0) &&
++	    access("/bin/sh", F_OK) == -1 && errno == ENOENT) {
++		free(pw->pw_shell);
++		pw->pw_shell = xstrdup(_PATH_BSHELL);
++	}
++#endif
+ 	if (!allowed_user(ssh, pw)) {
+ 		pwfree(pw);
+ 		return NULL;
+--- a/clientloop.c
++++ b/clientloop.c
+@@ -391,7 +391,7 @@
+ 				channel_set_x11_refuse_time(ssh,
+ 				    x11_refuse_time);
+ 			}
+-			if (system(cmd) == 0)
++			if ((f = popen(cmd, "w")) != NULL && pclose(f) == 0)
+ 				generated = 1;
+ 			free(cmd);
+ 		}
+--- a/defines.h
++++ b/defines.h
+@@ -435,6 +435,10 @@
+ 
+ /* Paths */
+ 
++#ifdef IOS_ROOTLESS
++# undef _PATH_BSHELL
++# define _PATH_BSHELL "/var/jb/bin/sh"
++#endif
+ #ifndef _PATH_BSHELL
+ # define _PATH_BSHELL "/bin/sh"
+ #endif
+--- a/openbsd-compat/bsd-misc.h
++++ b/openbsd-compat/bsd-misc.h
+@@ -111,6 +111,7 @@
+ # ifndef AT_SYMLINK_NOFOLLOW
+ #  define AT_SYMLINK_NOFOLLOW 0x80000000
+ # endif
++# define utimensat ssh_compat_utimensat
+ int utimensat(int, const char *, const struct timespec[2], int);
+ #endif /* !HAVE_UTIMENSAT */
+ 
+--- a/openbsd-compat/openbsd-compat.h
++++ b/openbsd-compat/openbsd-compat.h
+@@ -274,6 +274,8 @@
+ #endif
+ 
+ #ifndef HAVE_STRTONUM
++/* Keep the SDK availability annotation off the bundled fallback. */
++# define strtonum ssh_compat_strtonum
+ long long strtonum(const char *, long long, long long, const char **);
+ #endif
+ 
+@@ -336,6 +338,7 @@
+ #endif
+ 
+ #ifndef HAVE_TIMINGSAFE_BCMP
++# define timingsafe_bcmp ssh_compat_timingsafe_bcmp
+ int timingsafe_bcmp(const void *, const void *, size_t);
+ #endif
+ 
+--- a/sftp-server.c
++++ b/sftp-server.c
+@@ -346,8 +346,8 @@
+ 
+ /* handle handles */
+ 
+-typedef struct Handle Handle;
+-struct Handle {
++typedef struct SftpHandle SftpHandle;
++struct SftpHandle {
+ 	int use;
+ 	DIR *dirp;
+ 	int fd;
+@@ -363,7 +363,7 @@
+ 	HANDLE_FILE
+ };
+ 
+-static Handle *handles = NULL;
++static SftpHandle *handles = NULL;
+ static u_int num_handles = 0;
+ static u_int num_open_handles = 0;
+ static int first_unused_handle = -1;
+@@ -411,7 +411,7 @@
+ 		if (num_handles + 1 <= num_handles)
+ 			return -1;
+ 		num_handles++;
+-		handles = xreallocarray(handles, num_handles, sizeof(Handle));
++		handles = xreallocarray(handles, num_handles, sizeof(SftpHandle));
+ 		handle_unused(num_handles - 1);
+ 	}
+ 

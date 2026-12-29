@@ -1,0 +1,4 @@
+#!$PREFIX/bin/sh
+set -e
+$PREFIX/usr/bin/ssh-keygen -A
+exec $PREFIX/usr/sbin/sshd -D

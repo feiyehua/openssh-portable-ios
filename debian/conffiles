@@ -1,0 +1,2 @@
+$PREFIX/etc/ssh/ssh_config
+$PREFIX/etc/ssh/sshd_config

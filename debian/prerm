@@ -1,0 +1,11 @@
+#!$PREFIX/bin/sh
+set -e
+export PATH=$PREFIX/bin:$PREFIX/usr/bin:/bin:/usr/bin
+
+case "$1" in
+    remove|upgrade|deconfigure)
+        if launchctl list com.openssh.sshd >/dev/null 2>&1; then
+            launchctl unload $PREFIX/Library/LaunchDaemons/com.openssh.sshd.plist
+        fi
+        ;;
+esac
